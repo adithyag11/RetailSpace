@@ -1,0 +1,18 @@
+{
+  "short_name": "Workhorse",
+  "name": "Workhorse Retail Manager",
+  "description": "Enterprise-grade multi-tenant retail management system with offline capability.",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "display": "standalone",
+  "orientation": "portrait"
+}

@@ -1,0 +1,422 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users      User[]
+  products   Product[]
+  locations  InventoryLocation[]
+  suppliers  Supplier[]
+  shifts     Shift[]
+  attendance AttendanceLog[]
+  activities ActivityLog[]
+  sales      Sale[]
+
+  // V2 Phase 1 relations
+  purchaseOrders   PurchaseOrder[]
+  transferRequests TransferRequest[]
+  stockCounts      StockCountSession[]
+  returns          Return[]
+
+  // V2 Phase 2 relations
+  customers      Customer[]
+  rewardCoupons  RewardCoupon[]
+
+  // V2 Phase 3 relations
+  expenses          Expense[]
+  expenseCategories ExpenseCategory[]
+
+  // V2 Phase 4 relations
+  scheduledReports  ScheduledReport[]
+}
+
+model User {
+  id             String        @id @default(uuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  email          String        @unique
+  role           String        @default("CASHIER")
+  passwordHash   String
+  createdAt      DateTime      @default(now())
+  
+  shifts         Shift[]
+  attendance     AttendanceLog[]
+  activities     ActivityLog[]
+
+  // V2 Phase 1 relations
+  goodsReceipts      GoodsReceipt[]
+  requestedTransfers TransferRequest[]   @relation("RequestedTransfers")
+  approvedTransfers  TransferRequest[]   @relation("ApprovedTransfers")
+  stockCounts        StockCountSession[]
+}
+
+model Shift {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startTime      DateTime
+  endTime        DateTime
+  status         String       // e.g., SCHEDULED, COMPLETED, CANCELLED
+}
+
+model AttendanceLog {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clockIn        DateTime
+  clockOut       DateTime?
+  totalHours     Float?
+}
+
+model Product {
+  id                String          @id @default(uuid())
+  organizationId    String
+  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sku               String          // Removed @unique since SKUs should be unique per organization, not globally
+  name              String
+  description       String?
+  category          String
+  minStockThreshold Int
+  price             Float
+  costPrice         Float           @default(0)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  inventoryItems    InventoryItem[]
+  sales             SaleItem[]
+
+  // V2 Phase 1 relations
+  purchaseOrderItems PurchaseOrderItem[]
+  goodsReceiptItems  GoodsReceiptItem[]
+  transferItems      TransferItem[]
+  stockCountItems    StockCountItem[]
+  returnItems        ReturnItem[]
+
+  @@unique([organizationId, sku])
+}
+
+model InventoryLocation {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  type           String          // e.g., WAREHOUSE, STOREFRONT
+  
+  items          InventoryItem[]
+
+  // V2 Phase 1 relations
+  fromTransfers  TransferRequest[]   @relation("FromLocation")
+  toTransfers    TransferRequest[]   @relation("ToLocation")
+  stockCounts    StockCountSession[]
+}
+
+model InventoryItem {
+  id         String            @id @default(uuid())
+  productId  String
+  product    Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  locationId String
+  location   InventoryLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  quantity   Int
+}
+
+model Supplier {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  contactEmail   String
+  contactPhone   String
+  leadTimeDays   Int
+
+  // V2 Phase 1 relations
+  purchaseOrders PurchaseOrder[]
+}
+
+model ActivityLog {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action         String       // e.g., "Clocked in", "Received shipment"
+  details        String?
+  ipAddress      String?
+  timestamp      DateTime     @default(now())
+}
+
+model VerificationToken {
+  id        String   @id @default(uuid())
+  email     String
+  otp       String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  
+  @@unique([email, otp])
+}
+
+model Sale {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customerName   String?
+  totalAmount    Float
+  createdAt      DateTime     @default(now())
+
+  items          SaleItem[]
+
+  // V2 Phase 1 relations
+  returns        Return[]
+
+  // V2 Phase 2 relations
+  customerId     String?
+  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  couponCode     String?
+}
+
+model SaleItem {
+  id        String  @id @default(uuid())
+  saleId    String
+  productId String
+
+  quantity  Int
+  unitPrice Float
+  costPrice Float   @default(0)
+
+  sale      Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model PurchaseOrder {
+  id                   String              @id @default(uuid())
+  organizationId       String
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplierId           String
+  supplier             Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  status               String              // DRAFT, SENT, PARTIALLY_RECEIVED, COMPLETED, CANCELLED
+  expectedDeliveryDate DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  items                PurchaseOrderItem[]
+  goodsReceipts        GoodsReceipt[]
+}
+
+model PurchaseOrderItem {
+  id              String        @id @default(uuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity        Int
+  unitCost        Float
+}
+
+model GoodsReceipt {
+  id              String        @id @default(uuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  receivedById    String
+  receivedBy      User          @relation(fields: [receivedById], references: [id], onDelete: Cascade)
+  receivedAt      DateTime      @default(now())
+  notes           String?
+
+  items           GoodsReceiptItem[]
+}
+
+model GoodsReceiptItem {
+  id               String       @id @default(uuid())
+  goodsReceiptId   String
+  goodsReceipt     GoodsReceipt @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantityReceived Int
+}
+
+model TransferRequest {
+  id             String            @id @default(uuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fromLocationId String
+  fromLocation   InventoryLocation @relation("FromLocation", fields: [fromLocationId], references: [id], onDelete: Cascade)
+  toLocationId   String
+  toLocation     InventoryLocation @relation("ToLocation", fields: [toLocationId], references: [id], onDelete: Cascade)
+  status         String            // REQUESTED, APPROVED, IN_TRANSIT, RECEIVED, CANCELLED
+  requestedById  String
+  requestedBy    User              @relation("RequestedTransfers", fields: [requestedById], references: [id], onDelete: Cascade)
+  approvedById   String?
+  approvedBy     User?             @relation("ApprovedTransfers", fields: [approvedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  items          TransferItem[]
+}
+
+model TransferItem {
+  id                String          @id @default(uuid())
+  transferRequestId String
+  transferRequest   TransferRequest @relation(fields: [transferRequestId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity          Int
+}
+
+model StockCountSession {
+  id             String            @id @default(uuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  locationId     String
+  location       InventoryLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  status         String            // ACTIVE, COMPLETED, ABANDONED
+  createdById    String
+  createdBy      User              @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt      DateTime          @default(now())
+  completedAt    DateTime?
+
+  items          StockCountItem[]
+}
+
+model StockCountItem {
+  id               String            @id @default(uuid())
+  sessionId        String
+  session          StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  expectedQuantity Int
+  actualQuantity   Int
+  variance         Int
+}
+
+model Return {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  saleId         String
+  sale           Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  refundAmount   Float
+  reason         String?
+  createdAt      DateTime     @default(now())
+
+  items          ReturnItem[]
+}
+
+model ReturnItem {
+  id                  String     @id @default(uuid())
+  returnId            String
+  return              Return     @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  productId           String
+  product             Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity            Int
+  restoredToInventory Boolean    @default(true)
+}
+
+model Customer {
+  id             String         @id @default(uuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  email          String?
+  phone          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  sales          Sale[]
+  visits         CustomerVisit[]
+  loyaltyAccount LoyaltyAccount?
+
+  @@unique([organizationId, email])
+  @@unique([organizationId, phone])
+}
+
+model CustomerVisit {
+  id             String       @id @default(uuid())
+  customerId     String
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  visitDate      DateTime     @default(now())
+  notes          String?
+}
+
+model LoyaltyAccount {
+  id             String              @id @default(uuid())
+  customerId     String              @unique
+  customer       Customer            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  points         Int                 @default(0)
+  tier           String              @default("BRONZE") // BRONZE, SILVER, GOLD, PLATINUM
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  transactions   LoyaltyTransaction[]
+}
+
+model LoyaltyTransaction {
+  id               String         @id @default(uuid())
+  loyaltyAccountId String
+  loyaltyAccount   LoyaltyAccount @relation(fields: [loyaltyAccountId], references: [id], onDelete: Cascade)
+  type             String         // EARNED, REDEEMED, ADJUSTED
+  points           Int
+  description      String?
+  createdAt        DateTime       @default(now())
+}
+
+model RewardCoupon {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  code           String       // e.g. WELCOME10, LOYALTY50
+  discountType   String       // PERCENTAGE, FIXED_AMOUNT
+  discountValue  Float
+  minOrderValue  Float        @default(0)
+  pointsCost     Int          @default(0)
+  isActive       Boolean      @default(true)
+  expiresAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, code])
+}
+
+model ExpenseCategory {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  expenses       Expense[]
+
+  @@unique([organizationId, name])
+}
+
+model Expense {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  categoryId     String
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  amount         Float
+  description    String?
+  date           DateTime        @default(now())
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model ScheduledReport {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reportType     String       // FINANCIAL, INVENTORY, SALES
+  frequency      String       // DAILY, WEEKLY, MONTHLY
+  email          String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
